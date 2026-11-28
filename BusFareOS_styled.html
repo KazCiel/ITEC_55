@@ -1,0 +1,1523 @@
+<!DOCTYPE html>
+<!--
+  BusFare OS - a mini operating system simulator (ITEC 55)
+  HOW TO USE: double-click this file to open it in a browser. It needs an internet connection
+  the first time, because React and Babel are loaded from unpkg.com. Nothing to install.
+
+  HOW THIS FILE IS ORGANIZED (search for the "SECTION" banners):
+    <style>               CSS: all colours and layout
+    SECTION A (script)    The simulation engine: plain JavaScript, no React. Start reading here.
+    SECTION B (babel)     The React hook that connects the engine to the screen
+    SECTION C (babel)     The user interface: constants, small blocks, toolbar, pages, App
+  The code in section C uses JSX (HTML-like tags inside JavaScript). Babel translates it in the browser.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BusFare OS</title>
+<style>
+:root {
+  --bg: #edf0f3; --sf: #ffffff; --sf2: #f5f7f8; --tx: #252d35; --mu: #68747f; --bd: #d7dde2;
+  --ac: #426b86; --act: #ffffff; --ac2: #e8eef2; --ok: #397957; --wn: #a46a25; --er: #b64a48; --bl: #486f9d;
+  --shadow: 0 1px 3px rgba(30,40,50,.07);
+  box-sizing: border-box; color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #171c21; --sf: #20262d; --sf2: #252d35; --tx: #e1e6ea; --mu: #a0aab4; --bd: #37414a;
+    --ac: #87a9c0; --act: #151a1e; --ac2: #2c3b47; --ok: #7fba95; --wn: #d4a36b; --er: #df8580; --bl: #91b5da;
+    --shadow: 0 1px 3px rgba(0,0,0,.22); color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--tx); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+button, select, input { font: inherit; color: var(--tx); background: var(--sf); border: 1px solid var(--bd); border-radius: 4px; padding: 6px 10px; transition: background .12s, border-color .12s; }
+button { cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--ac); background: var(--sf2); }
+button:active:not(:disabled) { transform: translateY(1px); }
+button.on, button.pri { background: var(--ac); color: var(--act); border-color: var(--ac); font-weight: 600; }
+button.pause { background: var(--wn); border-color: var(--wn); color: #fff; }
+button:disabled, input:disabled { opacity: .5; cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--ac); outline-offset: 1px; }
+
+/* main layout */
+.app { display: grid; grid-template-columns: 218px minmax(0, 1fr); min-height: 100vh; }
+.side { background: var(--sf); border-right: 1px solid var(--bd); padding: 16px 10px; display: flex; flex-direction: column; gap: 3px; position: sticky; top: 0; height: 100vh; }
+.brand { font-size: 18px; font-weight: 700; padding: 4px 10px 15px; letter-spacing: -.2px; }
+.brand b { color: var(--ac); margin-left: 3px; }
+.nav { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 0; background: transparent; padding: 8px 11px; border-radius: 4px; color: var(--mu); font-weight: 500; }
+.nav:hover { background: var(--sf2); color: var(--tx); }
+.nav.on { background: var(--ac2); color: var(--ac); font-weight: 600; }
+.ico { width: 22px; text-align: center; }
+.side-foot { margin-top: auto; font-size: 11px; color: var(--mu); padding: 8px 10px; }
+.content { min-width: 0; }
+header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 7px; align-items: center; padding: 9px 18px; background: var(--sf); border-bottom: 1px solid var(--bd); }
+header label { color: var(--mu); display: inline-flex; align-items: center; gap: 6px; }
+.hint { font-weight: 600; color: var(--mu); padding: 0 6px; }
+.seg { display: inline-flex; gap: 0; }
+.seg button:first-child { border-radius: 4px 0 0 4px; } .seg button:last-child { border-radius: 0 4px 4px 0; margin-left: -1px; }
+main { padding: 18px 20px 36px; display: grid; gap: 13px; grid-template-columns: minmax(0, 1fr); max-width: 1240px; }
+.pagehead h1 { margin: 0; font-size: 21px; letter-spacing: -.2px; font-weight: 650; } .pagehead p { margin: 4px 0 0; color: var(--mu); }
+
+/* panels and summary blocks */
+.c { background: var(--sf); border: 1px solid var(--bd); border-radius: 5px; padding: 14px; min-width: 0; box-shadow: none; }
+.c h2 { font-size: 15px; margin: 0 0 10px; font-weight: 650; }
+.tiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.tile { background: var(--sf); border: 1px solid var(--bd); border-radius: 5px; padding: 12px; box-shadow: none; display: flex; gap: 11px; align-items: center; }
+.tile.wide { grid-column: span 2; justify-content: space-between; gap: 22px; align-items: flex-start; }
+.tile .ti { font-size: 22px; background: var(--sf2); border: 1px solid var(--bd); border-radius: 4px; width: 40px; height: 40px; display: grid; place-items: center; }
+.tile span { display: block; color: var(--mu); font-size: 12px; } .tile b { font-size: 19px; display: block; line-height: 1.2; } .tile em { display: block; color: var(--mu); font-size: 12px; font-style: normal; }
+.bar { height: 7px; background: var(--ac2); border-radius: 2px; overflow: hidden; margin-top: 6px; min-width: 140px; }
+.bar > div { height: 100%; background: var(--ac); border-radius: 1px; transition: width .3s; }
+.mode { font-size: 13px !important; display: inline-block !important; padding: 2px 8px; border-radius: 3px; }
+.mode.USER { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
+.mode.KERNEL { background: color-mix(in srgb, var(--wn) 15%, transparent); color: var(--wn); }
+.help { background: var(--sf2); border: 1px solid var(--bd); border-radius: 5px; padding: 13px 16px; }
+.help ol { margin: 6px 0 10px 18px; padding: 0; line-height: 1.75; }
+
+/* tables, state labels and queues */
+.sc { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { padding: 8px 9px; border-bottom: 1px solid var(--bd); text-align: left; white-space: nowrap; }
+th { color: var(--mu); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .025em; }
+tr.run td { background: color-mix(in srgb, var(--ok) 8%, transparent); }
+.b { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 3px; font-size: 12px; font-weight: 600; background: color-mix(in srgb, currentColor 10%, transparent); }
+.b i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.NEW { color: var(--mu); } .READY { color: var(--wn); } .RUNNING { color: var(--ok); } .WAITING { color: var(--bl); } .TERMINATED { color: var(--mu); }
+.q { display: flex; gap: 7px; flex-wrap: wrap; min-height: 32px; align-items: center; }
+.q span { background: var(--ac2); color: var(--ac); border-radius: 3px; padding: 4px 10px; font-weight: 600; }
+.q span.mu { background: transparent; font-weight: 400; color: var(--mu); }
+.story { display: flex; gap: 11px; align-items: center; padding: 9px 11px; border: 1px solid var(--bd); border-radius: 4px; margin-bottom: 7px; background: var(--sf2); }
+.story .ico { font-size: 24px; width: 38px; } .story .grow { flex: 1; min-width: 0; }
+.story.NEW, .story.READY, .story.RUNNING, .story.WAITING, .story.TERMINATED { color: var(--tx); }
+.story.RUNNING { border-left: 3px solid var(--ok); }
+
+/* scheduler chart and diagnostic output */
+.g { display: flex; min-height: 50px; border-radius: 4px; overflow-x: auto; gap: 2px; padding: 2px; background: var(--sf2); border: 1px solid var(--bd); }
+.g button { border: 0; border-radius: 2px; padding: 4px 0; min-width: 30px; font-size: 12px; font-weight: 600; background: var(--ac); color: #fff; line-height: 1.25; }
+.g button.idle { background: repeating-linear-gradient(45deg, var(--bd), var(--bd) 5px, var(--sf2) 5px, var(--sf2) 10px); color: var(--mu); }
+.g button.sel { outline: 2px solid var(--wn); outline-offset: 1px; }
+.log { max-height: 260px; overflow: auto; font: 12px/1.6 ui-monospace, "SF Mono", Consolas, monospace; background: var(--sf2); border: 1px solid var(--bd); border-radius: 4px; padding: 8px 10px; }
+.ERROR { color: var(--er); } .CTX { color: var(--wn); } .MODE { color: var(--mu); } .SYSCALL { color: var(--ac); }
+.why { white-space: pre-wrap; line-height: 1.6; background: var(--sf2); border: 1px solid var(--bd); border-radius: 4px; padding: 11px; }
+.mu { color: var(--mu); }
+.k { display: flex; flex-wrap: wrap; gap: 12px; }
+.boot { position: fixed; inset: 0; display: grid; place-items: center; font-size: 17px; color: var(--mu); background: var(--bg); }
+
+@media (max-width: 820px) {
+  .app { grid-template-columns: 1fr; }
+  .side { position: static; height: auto; flex-direction: row; overflow-x: auto; padding: 7px; }
+  .brand, .side-foot { display: none; } .nav { white-space: nowrap; width: auto; }
+  .tile.wide { grid-column: auto; flex-wrap: wrap; }
+}
+
+/* passenger entry */
+.form { display: grid; gap: 9px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-bottom: 12px; }
+.form label { display: flex; flex-direction: column; gap: 4px; color: var(--mu); font-size: 12px; font-weight: 600; }
+.form input, .form select { width: 100%; font-weight: 400; color: var(--tx); }
+.c h3 { font-size: 13px; margin: 13px 0 8px; color: var(--mu); }
+.empty { text-align: center; color: var(--mu); padding: 18px; }
+</style>
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"></script>
+</head>
+<body>
+<div id="root"></div>
+
+<!-- SECTION A: SIMULATION ENGINE (plain JavaScript) -->
+<script>
+const OK = {
+    NEW: ['READY'], READY: ['RUNNING'], RUNNING: ['READY', 'WAITING', 'TERMINATED'], WAITING: ['READY'], TERMINATED: []
+};
+// Turns a process number into its name: 3 becomes "P003".
+const nm = n => 'P' + String(n).padStart(3, '0');
+// Sample bus routes and fares (fictional data).
+const ROUTES = [
+    ['Cubao → Baguio', 450], ['Pasay → Batangas', 220], ['Cubao → Legazpi', 980], ['Alabang → Lucena', 180], ['Cubao → Tuguegarao', 850]
+];
+// Sample passenger names (fictional).
+const NAMES = ['Juan', 'Maria', 'Pedro', 'Ana', 'Jose'];
+// each row: cpu1, io1(card reader), cpu2, io2(printer), cpu3, arrival, priority (smaller = higher)
+const WL = {
+    balanced: [
+        [3, 2, 2, 2, 1, 0, 3], [2, 3, 2, 1, 1, 1, 1], [4, 1, 3, 2, 2, 2, 4], [1, 2, 1, 2, 1, 3, 2], [2, 2, 2, 2, 2, 4, 5]
+    ],
+    cpu: [
+        [8, 1, 6, 1, 4, 0, 2], [6, 1, 9, 1, 3, 1, 1], [10, 1, 5, 1, 5, 2, 3], [5, 1, 7, 1, 6, 3, 5], [7, 1, 4, 1, 2, 4, 4]
+    ],
+    io: [
+        [1, 5, 1, 4, 1, 0, 2], [2, 6, 1, 5, 1, 1, 1], [1, 4, 2, 6, 1, 2, 3], [1, 7, 1, 3, 1, 3, 5], [2, 5, 1, 4, 2, 4, 4]
+    ]
+};
+WL.custom = []; // "custom" = start empty, the user enters the passengers
+// The steps shown during the simulated boot.
+const BOOT = [
+    'Initialize kernel', 'Initialize process manager', 'Initialize CPU scheduler', 'Initialize memory/resource manager', 'Initialize I/O devices (Card Reader, Ticket Printer)', 'System ready'
+];
+class Engine {
+    // ============================================================
+    // SETUP AND BOOKKEEPING: create, reset, log, snapshots
+    // ============================================================
+
+    // Creates the engine and loads the balanced sample passengers.
+    constructor() { this.reset('balanced', 'FCFS', 2); }
+
+    // Build a fresh simulation from a workload preset. Clears time, history, queues and logs.
+    reset(w, algo, q) {
+        const procs = WL[w].map((r, i) => ({
+            pid: i + 1, passenger: NAMES[i], route: ROUTES[i][0], fare: ROUTES[i][1], arr: r[5], pri: r[6], bi: 0, rem: r[0], state: 'NEW', first: null, finish: null, wait: 0, io: 0, regs: { PC: 0, ACC: r[0] },
+            bursts: [
+                { type: 'CPU', d: r[0], label: 'Verify destination & calculate fare' }, { type: 'IO', d: r[1], dev: 'Card Reader', label: 'Read payment card' }, { type: 'CPU', d: r[2], label: 'Validate payment' }, { type: 'IO', d: r[3], dev: 'Ticket Printer', label: 'Print ticket' }, { type: 'CPU', d: r[4], label: 'Record transaction' }
+            ]
+        }));
+        this.s = {
+            t: 0, algo, q, wl: w, procs, ready: [], run: null, qUsed: 0, last: null, pre: null, newSeg: false,
+            dev: {
+                'Card Reader': { cur: null, rem: 0, q: [] }, 'Ticket Printer': { cur: null, rem: 0, q: [] }
+            }, gantt: [], log: [], dec: [], ctx: 0, busy: 0, idle: 0, ioOps: 0, mode: 'USER', why: 'boot complete'
+        };
+        this.s.procs.forEach((p, i) => {
+            const r = WL[w][i];
+            p.spec = { name: p.passenger, route: p.route, fare: p.fare, payment: 'Sample', arr: p.arr, pri: p.pri, plan: [r[0], r[1], r[2], r[3], r[4]] };
+        });
+        BOOT.forEach(b => this.log('BOOT', b));
+        this.sync();
+        this.hist = [structuredClone(this.s)];
+    }
+
+    // Adds one line to the kernel log (with the current time and a type such as STATE or ERROR).
+    log(type, msg) { this.s.log.push({ t: this.s.t, type, msg }); }
+
+    // Finds a process by its PID. Returns undefined if there is none.
+    P(id) { return this.s.procs.find(p => p.pid === id); }
+
+    // True when every process has TERMINATED (nothing is left to run).
+    done() { return this.s.procs.every(p => p.state === 'TERMINATED'); }
+
+    // Saves a copy of the whole state for the Time Machine (one snapshot per tick).
+    snap() {
+        this.sync();
+        this.hist.push(structuredClone(this.s));
+        if (this.hist.length > 3000)
+            this.hist.shift();
+    }
+
+    // Keep TCBs consistent with their process: thread states are derived, so they cannot disagree with the engine.
+    sync() {
+        for (const p of this.s.procs) {
+            p.th = p.th || p.bursts.map((b, i) => ({
+                tid: p.pid * 10 + i + 1, name: b.label, state: 'NEW', exec: 0, pc: i * 4, stack: []
+            }));
+            p.th.forEach((t, i) => { t.state = p.state === 'TERMINATED' || i < p.bi ? 'TERMINATED' : i > p.bi || p.state === 'NEW' ? 'NEW' : p.state === 'RUNNING' ? 'RUNNING' : p.state === 'WAITING' ? 'BLOCKED' : 'READY'; });
+            (p.xt || []).forEach(t => {
+                if (p.state === 'TERMINATED')
+                    t.state = 'TERMINATED';
+                else if (p.state !== 'RUNNING' && t.state === 'RUNNING')
+                    t.state = 'READY';
+            });
+        }
+    }
+
+    // Changes the scheduling algorithm (FCFS, SJF, RR or Priority) and the Round Robin quantum.
+    setAlgo(a, q) { this.s.algo = a; this.s.q = q; }
+    /* ---- system calls: each one mutates real state, enters KERNEL mode, logs, returns to USER, and overwrites the latest snapshot ---- */
+
+    // Changes a passenger's priority (a smaller number means a higher priority).
+    setPri(pid, v) {
+        const p = this.P(pid);
+        if (p && p.state !== 'TERMINATED' && v >= 1) {
+            p.pri = v;
+            if (p.spec) p.spec.pri = v;
+        }
+    }
+
+    // ============================================================
+    // KERNEL: user/kernel mode and the process state machine
+    // ============================================================
+
+    // Enter KERNEL mode (logged once per transition, with the reason).
+    kernel(why) {
+        const s = this.s;
+        if (s.mode !== 'KERNEL') {
+            this.log('MODE', 'USER → KERNEL: ' + why);
+            s.mode = 'KERNEL';
+            s.why = why;
+        }
+    }
+
+    // Process state machine. Only transitions listed in OK are legal; others are rejected and logged as ERROR. `force` is used only by terminateProcess (kill).
+    tr(p, to, why, force) {
+        if (!force && !OK[p.state].includes(to)) {
+            this.log('ERROR', 'Invalid transition ' + nm(p.pid) + ' ' + p.state + ' → ' + to);
+            return false;
+        }
+        this.log('STATE', nm(p.pid) + ' ' + p.state + ' → ' + to + ' (' + why + ')');
+        p.state = to;
+        return true;
+    }
+
+    // System calls: each enters KERNEL mode, mutates real state, logs, returns to USER and overwrites the latest snapshot.
+    sys(n, why) { this.kernel(n + ' ' + why); this.log('SYSCALL', n + '(' + why + ')'); }
+
+    // Ends a system call: go back to USER mode and refresh the latest snapshot.
+    ret() {
+        if (this.s.mode === 'KERNEL') {
+            this.log('MODE', 'KERNEL → USER: syscall finished');
+            this.s.mode = 'USER';
+        }
+        this.sync();
+        this.hist[this.hist.length - 1] = structuredClone(this.s);
+    }
+
+    // Logs an error, ends the system call and returns { ok: false, msg }.
+    err(m) { this.log('ERROR', m); this.ret(); return { ok: false, msg: m }; }
+
+    // Ends a system call successfully and returns { ok: true, msg }.
+    fin(m) { this.ret(); return { ok: true, msg: m }; }
+
+    // ============================================================
+    // SCHEDULER: pick the next process, then run one tick
+    // ============================================================
+
+    // Scheduling decision. Returns a record (eligible set, rule, rejected processes) that explain() turns into the Why? text.
+    select() {
+        const s = this.s, el = s.ready.map(id => this.P(id)), a = s.algo;
+        let order = [...el], rule;
+        if (a === 'SJF') {
+            order.sort((x, y) => x.rem - y.rem || x.arr - y.arr || x.pid - y.pid);
+            rule = 'shortest current CPU burst (ties: earlier arrival, then PID)';
+        }
+        else if (a === 'Priority') {
+            order.sort((x, y) => x.pri - y.pri || x.arr - y.arr || x.pid - y.pid);
+            rule = 'highest priority = smallest number (ties: earlier arrival, then PID)';
+        }
+        else
+            rule = a === 'RR' ? 'front of the READY queue (time-sliced rotation)' : 'earliest in the READY queue (FIFO)';
+        const w = order[0];
+        const rej = order.slice(1).map(p => ({
+            pid: p.pid, reason: a === 'SJF' ? (p.rem > w.rem ? `burst ${p.rem} > ${w.rem}` : `equal burst ${p.rem}, later arrival/PID`) : a === 'Priority' ? (p.pri > w.pri ? `priority ${p.pri} is lower than ${w.pri}` : `equal priority ${p.pri}, later arrival/PID`) : `queued behind ${nm(w.pid)}`
+        }));
+        return {
+            t: s.t, algo: a, q: s.q, sel: w.pid, rule, elig: el.map(p => ({ pid: p.pid, burst: p.rem, pri: p.pri, arr: p.arr })), rej, pre: s.pre, ctx: false, from: null
+        };
+    }
+
+    // One tick = 1 time unit: admit arrivals, complete I/O, handle burst end or quantum expiry, dispatch (context switch), execute, update counters, snapshot.
+    tick() {
+        if (this.done())
+            return false;
+        const s = this.s;
+        for (const p of s.procs)
+            if (p.state === 'NEW' && p.arr <= s.t) {
+                this.kernel('createProcess ' + nm(p.pid));
+                if (this.tr(p, 'READY', 'admitted'))
+                    s.ready.push(p.pid);
+            }
+        const fin = [];
+        for (const n of Object.keys(s.dev)) {
+            const d = s.dev[n];
+            if (d.cur !== null && d.rem === 0) {
+                fin.push({ pid: d.cur, n });
+                d.cur = null;
+                if (d.q.length) {
+                    d.cur = d.q.shift();
+                    d.rem = this.P(d.cur).bursts[this.P(d.cur).bi].d;
+                }
+            }
+        }
+        fin.sort((a, b) => a.pid - b.pid);
+        for (const f of fin) {
+            const p = this.P(f.pid);
+            this.kernel('I/O complete ' + f.n);
+            p.bi++;
+            p.rem = p.bursts[p.bi].d;
+            s.ioOps++;
+            if (this.tr(p, 'READY', f.n + ' done'))
+                s.ready.push(p.pid);
+        }
+        if (s.run !== null) {
+            const p = this.P(s.run);
+            if (p.rem === 0) {
+                p.bi++;
+                this.kernel(p.bi >= p.bursts.length ? 'terminateProcess ' + nm(p.pid) : 'requestIO ' + nm(p.pid));
+                if (p.bi >= p.bursts.length) {
+                    p.finish = s.t;
+                    this.tr(p, 'TERMINATED', 'all bursts complete');
+                    s.run = null;
+                }
+                else {
+                    const nb = p.bursts[p.bi];
+                    if (nb.type === 'CPU') {
+                        p.rem = nb.d;
+                    }
+                    else {
+                        this.tr(p, 'WAITING', 'requested ' + nb.dev);
+                        p.rem = nb.d;
+                        const d = s.dev[nb.dev];
+                        if (d.cur === null) {
+                            d.cur = p.pid;
+                            d.rem = nb.d;
+                        }
+                        else
+                            d.q.push(p.pid);
+                        s.run = null;
+                    }
+                }
+            }
+            else if (s.algo === 'RR' && s.qUsed >= s.q) {
+                this.kernel('yieldCPU ' + nm(p.pid) + ' (quantum expired)');
+                this.tr(p, 'READY', 'quantum expired');
+                s.ready.push(p.pid);
+                s.pre = p.pid;
+                s.run = null;
+            }
+        }
+        if (this.done()) {
+            if (s.mode === 'KERNEL') {
+                this.log('MODE', 'KERNEL → USER: all transactions done');
+                s.mode = 'USER';
+            }
+            this.snap();
+            return true;
+        }
+        if (s.run === null && s.ready.length) {
+            const d = this.select();
+            this.kernel('dispatch ' + nm(d.sel));
+            d.ctx = s.last !== null && s.last !== d.sel;
+            d.from = s.last;
+            if (d.ctx) {
+                s.ctx++;
+                const o = this.P(s.last);
+                this.log('CTX', 'Save ' + nm(o.pid) + ' (PC=' + o.regs.PC + ',ACC=' + o.regs.ACC + '); restore ' + nm(d.sel) + ' (PC=' + this.P(d.sel).regs.PC + ')');
+            }
+            s.ready.splice(s.ready.indexOf(d.sel), 1);
+            const p = this.P(d.sel);
+            this.tr(p, 'RUNNING', 'selected by ' + s.algo);
+            if (p.first === null)
+                p.first = s.t;
+            s.qUsed = 0;
+            s.run = d.sel;
+            s.dec.push(d);
+            s.newSeg = true;
+        }
+        s.pre = null;
+        if (s.run !== null) {
+            const p = this.P(s.run), g = s.gantt, l = g[g.length - 1];
+            p.rem--;
+            s.qUsed++;
+            s.busy++;
+            {
+                const x = (p.xt || []).find(t => t.state === 'READY' || t.state === 'RUNNING');
+                if (x) {
+                    x.state = 'RUNNING';
+                    x.exec++;
+                    x.pc++;
+                    x.work--;
+                    if (x.work <= 0) {
+                        x.state = 'TERMINATED';
+                        this.log('STATE', 'T' + x.tid + ' RUNNING → TERMINATED');
+                        this.wake(x);
+                    }
+                }
+                else
+                    p.th[p.bi].exec++;
+            }
+            p.regs = { PC: p.bi * 4 + (p.bursts[p.bi].d - p.rem), ACC: p.rem };
+            if (s.newSeg || !l || l.pid !== p.pid || l.end !== s.t)
+                g.push({ pid: p.pid, start: s.t, end: s.t + 1, dec: s.dec.length - 1 });
+            else
+                l.end++;
+            s.last = p.pid;
+        }
+        else {
+            const g = s.gantt, l = g[g.length - 1];
+            s.idle++;
+            if (l && l.pid === null && l.end === s.t)
+                l.end++;
+            else
+                g.push({ pid: null, start: s.t, end: s.t + 1, dec: null });
+            s.last = null;
+        }
+        s.newSeg = false;
+        for (const p of s.procs) {
+            if (p.state === 'READY')
+                p.wait++;
+            else if (p.state === 'WAITING')
+                p.io++;
+        }
+        for (const n of Object.keys(s.dev)) {
+            const d = s.dev[n];
+            if (d.cur !== null && d.rem > 0)
+                d.rem--;
+        }
+        if (s.mode === 'KERNEL') {
+            this.log('MODE', 'KERNEL → USER: return from system call');
+            s.mode = 'USER';
+        }
+        s.t++;
+        this.snap();
+        return true;
+    }
+
+    // ============================================================
+    // SYSTEM CALLS FOR PROCESSES
+    // ============================================================
+
+    // System call: creates a passenger (a process), or a child process when ppid is given.
+    createProcess(o) {
+        const s = this.s;
+        const pid = Math.max(0, ...s.procs.map(p => p.pid)) + 1;
+        const par = o.ppid ? this.P(o.ppid) : null;
+        if (o.ppid && (!par || par.state === 'TERMINATED'))
+            return this.err('createProcess: parent ' + nm(o.ppid) + ' is not alive');
+        const bursts = o.bursts || this.planBursts(o.plan || [o.c || 2, o.i || 2, o.c || 2, o.i || 2, 1]);
+        const arr = Math.max(s.t, Math.floor(o.arr ?? s.t)); // a process cannot arrive in the past
+        const pri = o.pri || 3;
+        this.sys('createProcess', nm(pid) + (par ? ' child of ' + nm(par.pid) : ''));
+        // spec = what the user entered; restart() uses it to rebuild the same passengers at time 0
+        const spec = par ? null : { name: o.name, route: o.route, fare: o.fare, payment: o.payment, arr, pri, plan: o.plan };
+        s.procs.push({
+            pid, passenger: o.name, route: o.route, fare: o.fare, payment: o.payment || 'Cash',
+            arr, pri, bi: 0, rem: bursts[0].d, state: 'NEW', first: null, finish: null, wait: 0, io: 0,
+            regs: { PC: 0, ACC: bursts[0].d }, bursts, ppid: par ? par.pid : 0, children: [], spec,
+        });
+        if (par) (par.children = par.children || []).push(pid);
+        return this.fin('Created ' + nm(pid));
+    }
+
+    // Ticket transaction = 5 steps: CPU, card reader I/O, CPU, printer I/O, CPU (durations in time units)
+    planBursts(n) {
+        const d = (i) => Math.max(1, Math.floor(+n[i]) || 1);
+        return [
+            { type: 'CPU', d: d(0), label: 'Verify destination & calculate fare' },
+            { type: 'IO', d: d(1), dev: 'Card Reader', label: 'Read payment card' },
+            { type: 'CPU', d: d(2), label: 'Validate payment' },
+            { type: 'IO', d: d(3), dev: 'Ticket Printer', label: 'Print ticket' },
+            { type: 'CPU', d: d(4), label: 'Record transaction' },
+        ];
+    }
+
+    // Only a passenger who has not arrived yet (state NEW) can be removed; others must be terminated.
+    removeProcess(pid) {
+        const s = this.s, p = this.P(pid);
+        if (!p) return this.err('removeProcess: no such PID');
+        if (p.state !== 'NEW') return this.err('removeProcess: ' + nm(pid) + ' has already arrived; use terminateProcess instead');
+        this.sys('removeProcess', nm(pid));
+        s.procs = s.procs.filter(x => x.pid !== pid);
+        s.procs.forEach(x => { x.children = (x.children || []).filter(c => c !== pid); });
+        return this.fin('Removed ' + nm(pid));
+    }
+
+    // Termination policy: children are terminated first (cascade), then the process is removed from every queue. No orphans remain.
+    killProc(pid) {
+        const s = this.s, p = this.P(pid);
+        if (!p || p.state === 'TERMINATED')
+            return;
+        for (const c of (p.children || []))
+            this.killProc(c); /* policy: children are terminated first, so no orphan is left */
+        if (s.run === pid)
+            s.run = null;
+        s.ready = s.ready.filter(x => x !== pid);
+        for (const d of Object.values(s.dev)) {
+            d.q = d.q.filter(x => x !== pid);
+            if (d.cur === pid) {
+                d.cur = null;
+                if (d.q.length) {
+                    d.cur = d.q.shift();
+                    const n = this.P(d.cur);
+                    d.rem = n.bursts[n.bi].d;
+                }
+            }
+        }
+        this.tr(p, 'TERMINATED', 'killed by terminateProcess', true);
+        p.finish = s.t;
+        (p.xt || []).forEach(t => { t.state = 'TERMINATED'; });
+    }
+
+    // System call: terminates a process and all of its children (children go first).
+    terminateProcess(pid) {
+        const p = this.P(pid);
+        if (!p)
+            return this.err('terminateProcess: no such PID');
+        if (p.state === 'TERMINATED')
+            return this.err('terminateProcess: ' + nm(pid) + ' is already terminated');
+        this.sys('terminateProcess', nm(pid) + ', cascade to children first');
+        this.killProc(pid);
+        return this.fin('Terminated ' + nm(pid) + ' and all its descendants');
+    }
+
+    // System call: the running process gives up the CPU and goes back to READY.
+    yieldCPU() {
+        const s = this.s;
+        if (s.run === null)
+            return this.err('yieldCPU: the CPU is idle');
+        const p = this.P(s.run);
+        if (p.rem < 1)
+            return this.err('yieldCPU: burst already complete, process leaves the CPU at the next tick');
+        this.sys('yieldCPU', nm(p.pid));
+        this.tr(p, 'READY', 'voluntary yield');
+        s.ready.push(p.pid);
+        s.run = null;
+        s.pre = null;
+        return this.fin(nm(p.pid) + ' yielded the CPU');
+    }
+
+    // System call: the running process asks for I/O, leaves the CPU and waits for the device.
+    requestIO(dev, dur) {
+        const s = this.s;
+        if (s.run === null)
+            return this.err('requestIO: no process is running');
+        const p = this.P(s.run);
+        if (p.rem < 1)
+            return this.err('requestIO: burst already complete');
+        this.sys('requestIO', nm(p.pid) + ' on ' + dev);
+        const rem = p.rem;
+        p.bursts.splice(p.bi + 1, 0, { type: 'IO', d: dur, dev, label: 'Manual I/O on ' + dev }, { type: 'CPU', d: rem, label: 'Resume after I/O' });
+        p.th.splice(p.bi + 1, 0, this.mkT(p, 'Manual I/O on ' + dev), this.mkT(p, 'Resume after I/O'));
+        p.rem = 0;
+        return this.fin(nm(p.pid) + ' will leave the CPU for ' + dev + ' at the next tick');
+    }
+
+    // Back to time 0 with the same entered passengers (child processes created at run time are not kept).
+    restart() {
+        const s = this.s;
+        const roster = s.procs.filter(p => !p.ppid && p.spec).map(p => p.spec);
+        this.reset('custom', s.algo, s.q);
+        roster.forEach(spec => this.createProcess(spec));
+    }
+
+    // ============================================================
+    // SYSTEM CALLS FOR THREADS
+    // ============================================================
+
+    // Creates a thread record (TCB) with a new unique thread ID.
+    mkT(p, name) { const s = this.s; s.tidN = (s.tidN || 1000) + 1; return { tid: s.tidN, name, state: 'NEW', exec: 0, pc: 0, stack: [] }; }
+
+    // System call: adds a worker thread to a process. It shares the process's data but has its own PC, registers and stack.
+    createThread(pid, name, work) {
+        const p = this.P(pid);
+        if (!p || p.state === 'TERMINATED')
+            return this.err('createThread: process is not alive');
+        this.sys('createThread', nm(pid) + ' "' + name + '"');
+        const t = {
+            ...this.mkT(p, name), work, regs: { AX: 0, SP: 4096 }, stack: ['entry']
+        };
+        (p.xt = p.xt || []).push(t);
+        this.log('STATE', 'T' + t.tid + ' NEW → READY (admitted to ' + nm(pid) + ')');
+        t.state = 'READY';
+        return this.fin('Created T' + t.tid + ' in ' + nm(pid) + ' (' + work + ' CPU units, runs inside the process time slice)');
+    }
+
+    // Finds a worker thread by its TID. Returns [process, thread] or null.
+    findT(tid) {
+        for (const p of this.s.procs)
+            for (const t of p.xt || [])
+                if (t.tid === tid)
+                    return [p, t];
+        return null;
+    }
+
+    // Wakes every thread that was waiting for thread t, because t has finished.
+    wake(t) {
+        for (const p of this.s.procs)
+            for (const u of p.xt || [])
+                if (u.joinOn === t.tid && u.state === 'BLOCKED') {
+                    u.joinOn = null;
+                    u.state = 'READY';
+                    this.log('STATE', 'T' + u.tid + ' BLOCKED → READY (T' + t.tid + ' finished)');
+                }
+    }
+
+    // System call: ends a worker thread and wakes any thread that was joining it.
+    terminateThread(tid) {
+        const f = this.findT(tid);
+        if (!f)
+            return this.err('terminateThread: no such thread');
+        if (f[1].state === 'TERMINATED')
+            return this.err('terminateThread: already terminated');
+        this.sys('terminateThread', 'T' + tid);
+        f[1].state = 'TERMINATED';
+        this.wake(f[1]);
+        return this.fin('Terminated T' + tid);
+    }
+
+    // System call: thread w waits until thread tg finishes (self-joins and circular joins are refused).
+    joinThread(w, tg) {
+        const a = this.findT(w), b = this.findT(tg);
+        if (!a || !b)
+            return this.err('joinThread: thread not found');
+        if (w === tg)
+            return this.err('joinThread: a thread cannot join itself');
+        if (a[0] !== b[0])
+            return this.err('joinThread: both threads must belong to the same process');
+        if (a[1].state === 'TERMINATED')
+            return this.err('joinThread: the waiting thread is already terminated');
+        let c = b[1];
+        while (c && c.joinOn) {
+            const n = this.findT(c.joinOn);
+            c = n && n[1];
+            if (c && c.tid === w)
+                return this.err('joinThread: refused, it would create a circular join');
+        }
+        this.sys('joinThread', 'T' + w + ' waits for T' + tg);
+        if (b[1].state === 'TERMINATED')
+            return this.fin('T' + tg + ' already finished, join returns immediately');
+        a[1].state = 'BLOCKED';
+        a[1].joinOn = tg;
+        this.log('STATE', 'T' + w + ' READY → BLOCKED (join T' + tg + ')');
+        return this.fin('T' + w + ' is blocked until T' + tg + ' terminates');
+    }
+
+    // ============================================================
+    // TIME MACHINE
+    // ============================================================
+
+    // Time Machine: restore snapshot i and discard everything after it, so replay never duplicates processes or log entries.
+    rewind(i) { this.hist.length = i + 1; this.s = structuredClone(this.hist[i]); }
+
+}
+// Builds the Why? text only from the stored decision record.
+function explain(d, s) {
+    if (!d)
+        return 'CPU idle: no process was READY, so nothing could be scheduled.';
+    let o = nm(d.sel) + ' was selected at t=' + d.t + ' by ' + d.algo + (d.algo === 'RR' ? ' (quantum ' + d.q + ')' : '') + '.\nRule: ' + d.rule + '.\nEligible READY processes: ' + d.elig.map(e => nm(e.pid) + '(burst ' + e.burst + ', pri ' + e.pri + ', arr ' + e.arr + ')').join(', ') + '.\n';
+    o += d.rej.length ? 'Not selected:\n' + d.rej.map(r => '  • ' + nm(r.pid) + ': ' + r.reason).join('\n') + '\n' : 'It was the only eligible process.\n';
+    if (d.pre !== null)
+        o += nm(d.pre) + ' was returned to the READY queue because its time quantum expired before it completed.\n';
+    o += d.ctx ? 'Context switch: ' + nm(d.from) + ' → ' + nm(d.sel) + '.' : 'No context switch (CPU was idle before, or the same process continues).';
+    return o;
+}
+// Waiting time counts READY ticks only; I/O waiting is tracked separately (p.io).
+function metrics(s) {
+    const f = s.procs.filter(p => p.state === 'TERMINATED' && p.first !== null), av = k => f.length ? (f.reduce((a, p) => a + k(p), 0) / f.length).toFixed(2) : '–';
+    return {
+        aw: av(p => p.wait), at: av(p => p.finish - p.arr), ar: av(p => p.first - p.arr), u: s.t ? (100 * s.busy / s.t).toFixed(1) : '0.0', done: f.length
+    };
+}
+
+</script>
+
+<!-- SECTIONS B and C: React hook and user interface (JSX, compiled by Babel in the browser) -->
+<script type="text/babel">
+// React is loaded globally from the script tags above; these are the parts of it we use.
+const { useState, useRef, useEffect, useCallback } = React;
+
+/* ================================================================== */
+/* SECTION B: HOOK that connects the engine to React
+/* ================================================================== */
+
+// Connects the engine to React. It creates the engine once and returns:
+//   f      = the latest frame (state, time-machine info, running flag)
+//   send   = a function to give the engine a command, e.g. send({ cmd: 'step' })
+//   result = the result of the last system call (used for on-screen messages)
+function useSimulation() {
+    const e = useRef(null), timer = useRef(null), ms = useRef(400), vi = useRef(null);
+    const [f, setF] = useState(null), [result, setResult] = useState(null);
+    const post = (r) => {
+        const E = e.current;
+        setF({
+            s: vi.current === null ? E.s : E.hist[vi.current], len: E.hist.length, vi: vi.current, running: !!timer.current, done: E.done()
+        });
+        if (r)
+            setResult(r);
+    };
+    const stop = () => { clearInterval(timer.current); timer.current = null; };
+    const live = () => {
+        if (vi.current !== null) {
+            e.current.rewind(vi.current);
+            vi.current = null;
+        }
+    };
+    const step = () => {
+        if (!e.current.tick())
+            stop();
+        post();
+    };
+    useEffect(() => { e.current = new Engine();
+            e.current.reset('custom', 'FCFS', 2); post(); return stop; }, []);
+    const SYS = [
+        'createProcess', 'terminateProcess', 'yieldCPU', 'requestIO', 'createThread', 'terminateThread', 'joinThread', 'removeProcess'
+    ];
+    const send = useCallback((m) => {
+        const E = e.current;
+        if (!E)
+            return;
+        switch (m.cmd) {
+            case 'start':
+                live();
+                if (!E.done() && !timer.current)
+                    timer.current = setInterval(step, ms.current);
+                post();
+                break;
+            case 'pause':
+                stop();
+                post();
+                break;
+            case 'step':
+                stop();
+                live();
+                step();
+                break;
+            case 'reset':
+                stop();
+                vi.current = null;
+                E.reset(m.wl, E.s.algo, E.s.q);
+                post();
+                break;
+            case 'speed':
+                ms.current = m.ms;
+                if (timer.current) {
+                    stop();
+                    timer.current = setInterval(step, ms.current);
+                }
+                post();
+                break;
+            case 'algo':
+                live();
+                E.setAlgo(m.algo, m.q);
+                post();
+                break;
+            case 'restart':
+                    stop();
+                    vi.current = null;
+                    E.restart();
+                    post();
+                    break;
+                case 'pri':
+                live();
+                E.setPri(m.pid, m.v);
+                post();
+                break;
+            case 'view':
+                stop();
+                vi.current = m.i === E.hist.length - 1 ? null : m.i;
+                post();
+                break;
+            case 'sys':
+                if (SYS.includes(m.name)) {
+                    live();
+                    post(E[m.name](...m.args));
+                }
+                break;
+        }
+    }, []);
+    return { f, send, result };
+}
+
+/* ================================================================== */
+/* 1. CONSTANTS AND SAMPLE DATA
+/* ================================================================== */
+
+// The pages listed in the sidebar, in order.
+const PAGES = [
+  'Passengers', 'Dashboard', 'Process Manager', 'Thread Manager', 'CPU Scheduler', 'Kernel Monitor',
+  'I/O Devices', 'Performance Analytics', 'Scenario Guide', 'Settings',
+];
+
+// The four CPU scheduling algorithms you can choose.
+const ALGORITHMS = ['FCFS', 'SJF', 'RR', 'Priority'];
+
+// Event types you can filter the kernel log by.
+const LOG_FILTERS = ['ALL', 'STATE', 'SYSCALL', 'CTX', 'MODE', 'BOOT', 'ERROR'];
+
+// Names for child processes created with "spawn child".
+const CHILD_TASKS = ['Fare calculation', 'Payment verification', 'Ticket generation'];
+
+// Bus ticketing idea on the left, matching operating system idea on the right.
+const SCENARIO_MAP = [
+  ['BusFare OS Controller', 'Kernel'],
+  ['Passenger ticket transaction', 'Process (PCB)'],
+  ['Transaction task', 'Thread (TCB)'],
+  ['Ticketing queue', 'Ready queue'],
+  ['Ticketing processor', 'CPU'],
+  ['Card reader / ticket printer', 'I/O devices'],
+  ['Transaction interruption', 'Context switch'],
+  ['Ticket issued', 'Terminated process'],
+  ['System startup', 'Boot'],
+];
+
+// Icon and one-line description shown for each page.
+const PAGE_META = {
+  'Passengers': {about: 'Enter the passengers (ticket transactions) for the simulation, or load a sample set.' },
+  'Dashboard': {about: 'Live overview of the simulated bus ticketing system: queue, CPU, Gantt chart and recent kernel events.' },
+  'Process Manager': {about: 'Each passenger ticket transaction is a process. Inspect its PCB, change priorities and issue system calls.' },
+  'Thread Manager': {about: 'Tasks inside a transaction are threads. They share the process data but keep a private PC, registers and stack.' },
+  'CPU Scheduler': {about: 'See which transaction gets the ticketing processor, and why. Click any Gantt block for the explanation.' },
+  'Kernel Monitor': {about: 'User/Kernel mode, system calls and every logged kernel event.' },
+  'I/O Devices': {about: 'The card reader and ticket printer: who is using them and who is waiting.' },
+  'Performance Analytics': {about: 'Waiting, turnaround and response times, CPU utilization and context switches.' },
+  'Scenario Guide': {about: 'How bus ticketing ideas map to operating system concepts.' },
+  'Settings': {about: 'Choose a workload preset and reset the simulation.' },
+};
+
+// Plain-English explanation of each scheduling algorithm.
+const ALGO_INFO = {
+  FCFS: 'First Come, First Serve: the process that has waited longest in the READY queue runs next and keeps the CPU until its CPU burst ends.',
+  SJF: 'Shortest Job First (non-preemptive): the READY process with the shortest CPU burst runs next. Ties go to the earlier arrival.',
+  RR: 'Round Robin: each process gets a fixed time quantum. If it is not finished, it goes to the back of the READY queue (a context switch).',
+  Priority: 'Priority (non-preemptive): the READY process with the smallest priority number (highest priority) runs next. Ties go to the earlier arrival.',
+};
+
+// Emoji used for each state in Story View.
+const STORY_ICON = { NEW: '🧍', READY: '🎫', RUNNING: '🧾', WAITING: '💳', TERMINATED: '✅' };
+
+// Payment methods in the passenger form.
+const PAYMENTS = ['Cash', 'Card', 'E-wallet'];
+
+// Labels for the five ticketing steps (CPU = processor work, I/O = waiting for a device).
+const STEP_LABELS = ['Verify destination & fare (CPU)', 'Read payment card (I/O)', 'Validate payment (CPU)', 'Print ticket (I/O)', 'Record transaction (CPU)'];
+
+// The five passengers added by the "Add 5 default passengers" button.
+const DEFAULT_PASSENGERS = [
+  { name: 'Juan', payment: 'Card', pri: 3, plan: [3, 2, 2, 2, 1] },
+  { name: 'Maria', payment: 'Cash', pri: 1, plan: [2, 3, 2, 1, 1] },
+  { name: 'Pedro', payment: 'E-wallet', pri: 4, plan: [4, 1, 3, 2, 2] },
+  { name: 'Ana', payment: 'Card', pri: 2, plan: [1, 2, 1, 2, 1] },
+  { name: 'Jose', payment: 'Cash', pri: 5, plan: [2, 2, 2, 2, 2] },
+];
+
+// Gives every process its own colour (used for the Gantt chart).
+const pidColor = (pid) => `hsl(${(pid * 67) % 360} 55% 42%)`;
+
+/* ================================================================== */
+/* 2. SMALL BUILDING BLOCKS (reused on many pages)
+/* ================================================================== */
+
+// A white panel with a title. Every box on screen uses it.
+const Card = ({ title, children }) => (
+  <div className="c w">
+    <h2>{title}</h2>
+    {children}
+  </div>
+);
+
+// A coloured pill showing a state such as READY or RUNNING.
+const Badge = ({ st }) => (
+  <span className={'b ' + (st === 'BLOCKED' ? 'WAITING' : st)}><i />{st}</span>
+);
+
+// Story View wording for a passenger, based on the real process state.
+function storyText(p) {
+  const burst = p.bursts[Math.min(p.bi, p.bursts.length - 1)];
+  const text = {
+    NEW: 'Not yet at the terminal',
+    READY: 'Waiting in the ticket queue',
+    RUNNING: 'Ticketing processor: ' + burst.label,
+    WAITING: 'Waiting on ' + (burst.dev || 'device'),
+    TERMINATED: 'Ticket issued',
+  };
+  return text[p.state];
+}
+
+// Shows a process and its child processes, indented by depth.
+function Tree({ s, id, depth = 0 }) {
+  const p = s.procs.find((x) => x.pid === id);
+  return (
+    <>
+      <div style={{ marginLeft: depth * 18 }}>
+        {depth ? '└ ' : ''}{nm(id)} {p.passenger} <Badge st={p.state} />
+      </div>
+      {(p.children || []).map((c) => <Tree key={c} s={s} id={c} depth={depth + 1} />)}
+    </>
+  );
+}
+
+// The Gantt chart: one block per stretch of CPU time. Click a block to see "Why?".
+function Gantt({ s, selected, onSelect }) {
+  return (
+    <div className="g">
+      {s.gantt.map((seg, i) => (
+        <button
+          key={i}
+          className={(seg.pid ? '' : 'idle ') + (selected === i ? 'sel' : '')}
+          style={{ flex: `${seg.end - seg.start} 0 auto`, minWidth: (seg.end - seg.start) * 30, background: seg.pid ? pidColor(seg.pid) : undefined }}
+          title={seg.pid ? `${nm(seg.pid)}: t=${seg.start} to ${seg.end}. Click for why.` : 'CPU idle'}
+          onClick={() => onSelect(i)}
+        >
+          {seg.pid ? nm(seg.pid) : 'idle'}<br />{seg.start}–{seg.end}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// The "Why?" explainer. The text is generated from the real scheduling decision.
+function Why({ s, selected }) {
+  const seg = selected != null ? s.gantt[selected] : s.gantt[s.gantt.length - 1];
+  if (!seg) return <div className="why">Press Step or Start.</div>;
+  return <div className="why">{explain(seg.dec === null ? null : s.dec[seg.dec], s)}</div>;
+}
+
+// The READY queue: processes waiting for the CPU (passenger names in Story View).
+function ReadyQueue({ s, view }) {
+  if (!s.ready.length) return <div className="q"><span className="mu">empty</span></div>;
+  return (
+    <div className="q">
+      {s.ready.map((id) => (
+        <span key={id}>{view === 'os' ? nm(id) : s.procs.find((p) => p.pid === id).passenger}</span>
+      ))}
+    </div>
+  );
+}
+
+// Prints a list of kernel log entries.
+function LogLines({ entries }) {
+  return (
+    <div className="log">
+      {entries.map((l, i) => (
+        <div key={i} className={l.type}>[t={l.t}] {l.type}: {l.msg}</div>
+      ))}
+    </div>
+  );
+}
+
+// Table of waiting, turnaround and response times, utilization and more.
+function MetricsTable({ s }) {
+  const m = metrics(s);
+  const rows = [
+    ['Avg waiting (READY only)', m.aw],
+    ['Avg turnaround', m.at],
+    ['Avg response', m.ar],
+    ['CPU utilization', m.u + '%'],
+    ['CPU idle time', s.idle],
+    ['Context switches', s.ctx],
+    ['I/O operations done', s.ioOps],
+    ['Completed', m.done + '/' + s.procs.length],
+  ];
+  return (
+    <table>
+      <tbody>
+        {rows.map(([label, value]) => (
+          <tr key={label}><th>{label}</th><td>{value}</td></tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+// The quick-start tips shown at time 0.
+function HelpBanner({ onClose }) {
+  return (
+    <div className="help">
+      <b>Quick start</b>
+      <ol>
+        <li>Add your passengers on the <b>Passengers</b> page (or load a sample set).</li>
+        <li>Choose a scheduling algorithm in the top bar.</li>
+        <li>Press <b>Start</b> to run, or <b>Step</b> to advance one tick at a time.</li>
+        <li>Click any coloured block in the Gantt chart to see <b>why</b> that process was chosen.</li>
+        <li>Drag the <b>Time Machine</b> slider to look back; Step or Start continues from that point.</li>
+      </ol>
+      <button onClick={onClose}>Got it</button>
+    </div>
+  );
+}
+
+/* ================================================================== */
+/* 3. TOP OF EVERY PAGE: toolbar, status tiles, Time Machine
+/* ================================================================== */
+
+// Top bar: Start/Pause, Step, Reset, speed, algorithm, quantum and the OS/Story view switch.
+function Toolbar({ f, send, view, setView, workload, onReset }) {
+  const s = f.s;
+  const setAlgo = (algo, q) => send({ cmd: 'algo', algo, q: Math.max(1, +q || 2) });
+  return (
+    <header>
+      <span className="hint">{f.running ? '● Running' : f.done ? '✔ Finished' : '○ Paused'}</span>
+      <button disabled={!s.procs.length} className={f.running ? 'pause' : 'pri'} title="Run automatically / pause" onClick={() => send({ cmd: f.running ? 'pause' : 'start' })}>
+        {f.running ? '⏸ Pause' : '▶ Start'}
+      </button>
+      <button disabled={!s.procs.length} title="Advance exactly one time unit" onClick={() => send({ cmd: 'step' })}>⏭ Step</button>
+      <button title="Return to time 0 with the same passengers" onClick={onReset}>↺ Reset</button>
+      <label>
+        Speed{' '}
+        <input type="range" min="80" max="1000" defaultValue="400" style={{ width: 90 }}
+          onChange={(e) => send({ cmd: 'speed', ms: +e.target.value })} />
+      </label>
+      <select title="Scheduling algorithm" value={s.algo} onChange={(e) => setAlgo(e.target.value, s.q)}>
+        {ALGORITHMS.map((a) => <option key={a}>{a}</option>)}
+      </select>
+      <label>
+        Quantum{' '}
+        <input type="number" min="1" max="10" style={{ width: 56 }} value={s.q}
+          disabled={s.algo !== 'RR'} onChange={(e) => setAlgo(s.algo, e.target.value)} />
+      </label>
+      <span style={{ flex: 1 }} />
+      <span className="seg">
+        <button title="Technical view" className={view === 'os' ? 'on' : ''} onClick={() => setView('os')}>OS View</button>
+        <button title="Bus ticketing view of the same simulation" className={view === 'story' ? 'on' : ''} onClick={() => setView('story')}>Story View</button>
+      </span>
+    </header>
+  );
+}
+
+// Row of tiles: time, CPU, context switches, completed count, utilization and USER/KERNEL mode.
+function StatusBar({ s }) {
+  const m = metrics(s);
+  const active = s.procs.filter((p) => p.state !== 'TERMINATED' && p.state !== 'NEW').length;
+  const tiles = [
+    ['⏱️', 'Simulation time', s.t, 'ticks'],
+    ['🧠', 'CPU', s.run ? nm(s.run) : 'idle', s.run ? 'running a transaction' : 'waiting for work'],
+    ['🔁', 'Context switches', s.ctx, 'process changes on the CPU'],
+    ['✅', 'Completed', `${m.done}/${s.procs.length}`, `${active} active now`],
+  ];
+  return (
+    <div className="tiles">
+      {tiles.map(([icon, label, value, note]) => (
+        <div className="tile" key={label}>
+          <div className="ti">{icon}</div>
+          <div><span>{label}</span><b>{value}</b><em>{note}</em></div>
+        </div>
+      ))}
+      <div className="tile wide">
+        <div>
+          <span>CPU utilization</span><b>{m.u}%</b>
+          <div className="bar"><div style={{ width: m.u + '%' }} /></div>
+        </div>
+        <div>
+          <span>Execution mode</span>
+          <b className={'mode ' + s.mode}>{s.mode}</b>
+          <em>last reason: {s.why}</em>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Slider to look at earlier moments. Step or Start continues from the chosen moment.
+function TimeMachine({ f, send }) {
+  const title = f.vi === null
+    ? '(live)'
+    : `(viewing t=${f.s.t}, read-only; Step/Start resumes from here)`;
+  return (
+    <Card title={`Time Machine ${title}`}>
+      <input type="range" style={{ width: '100%' }} min="0" max={f.len - 1}
+        value={f.vi === null ? f.len - 1 : f.vi}
+        onChange={(e) => send({ cmd: 'view', i: +e.target.value })} />
+    </Card>
+  );
+}
+
+/* ================================================================== */
+/* 4. PAGES
+/* ================================================================== */
+
+// Passengers page: add your own passengers (each becomes a process) or load samples.
+function PassengerPage({ s, send, result }) {
+  const [form, setForm] = useState({ name: '', origin: 'Cubao', destination: '', fare: 200, payment: 'Card', arr: 0, pri: 3, plan: [2, 2, 2, 2, 1] });
+  const set = (k, v) => setForm((x) => ({ ...x, [k]: v }));
+  const setStep = (i, v) => setForm((x) => ({ ...x, plan: x.plan.map((n, j) => (j === i ? v : n)) }));
+  const valid = form.name.trim() && form.destination.trim();
+  const rows = s.procs.filter((p) => !p.ppid);
+
+  const add = () => {
+    const passenger = {
+      name: form.name.trim(),
+      route: `${form.origin.trim() || '?'} → ${form.destination.trim()}`,
+      fare: +form.fare || 0,
+      payment: form.payment,
+      arr: +form.arr || 0,
+      pri: +form.pri || 3,
+      plan: form.plan.map(Number),
+    };
+    send({ cmd: 'sys', name: 'createProcess', args: [passenger] });
+    setForm((x) => ({ ...x, name: '', destination: '' }));
+  };
+  // Appends 5 default passengers (arriving one tick apart) without removing anyone already entered.
+  const addDefaults = () => {
+    DEFAULT_PASSENGERS.forEach((d, i) => {
+      const taken = rows.filter((p) => p.passenger === d.name || p.passenger.startsWith(d.name + ' (')).length;
+      send({
+        cmd: 'sys',
+        name: 'createProcess',
+        args: [{ name: taken ? `${d.name} (${taken + 1})` : d.name, route: ROUTES[i][0], fare: ROUTES[i][1], payment: d.payment, arr: s.t + i, pri: d.pri, plan: d.plan }],
+      });
+    });
+  };
+  const remove = (pid) => send({ cmd: 'sys', name: 'removeProcess', args: [pid] });
+  const load = (wl) => send({ cmd: 'reset', wl });
+
+  return (
+    <>
+      <Card title={`Passengers (${rows.length})`}>
+        {rows.length === 0 ? (
+          <div className="empty">No passengers yet. Add one above or use “Add 5 default passengers”, then press Start.</div>
+        ) : (
+          <div className="sc">
+            <table>
+              <thead>
+                <tr><th>ID</th><th>Passenger</th><th>Route</th><th>Fare</th><th>Payment</th><th>Arrives</th><th>Priority</th><th>Step times</th><th>Status</th><th /></tr>
+              </thead>
+              <tbody>
+                {rows.map((p) => (
+                  <tr key={p.pid}>
+                    <td>{nm(p.pid)}</td><td><b>{p.passenger}</b></td><td>{p.route}</td><td>₱{p.fare}</td>
+                    <td>{p.payment || '–'}</td><td>{p.arr}</td><td>{p.pri}</td>
+                    <td>{p.spec && p.spec.plan ? p.spec.plan.join(' · ') : '–'}</td>
+                    <td><Badge st={p.state} /></td>
+                    <td>
+                      <button disabled={p.state !== 'NEW'} title="Only passengers who have not arrived can be removed" onClick={() => remove(p.pid)}>Remove</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <h3>Or start from a sample set</h3>
+        <button onClick={() => load('balanced')}>Balanced sample</button>{' '}
+        <button onClick={() => load('cpu')}>CPU-heavy sample</button>{' '}
+        <button onClick={() => load('io')}>I/O-heavy sample</button>{' '}
+        <button onClick={() => load('custom')}>Clear all passengers</button>
+      </Card>
+      <Card title="Add a passenger">
+        <div className="form">
+          <label>Passenger name
+            <input placeholder="e.g. Juan Dela Cruz" value={form.name} onChange={(e) => set('name', e.target.value)} />
+          </label>
+          <label>Origin
+            <input value={form.origin} onChange={(e) => set('origin', e.target.value)} />
+          </label>
+          <label>Destination
+            <input placeholder="e.g. Baguio" value={form.destination} onChange={(e) => set('destination', e.target.value)} />
+          </label>
+          <label>Fare (₱)
+            <input type="number" min="0" value={form.fare} onChange={(e) => set('fare', e.target.value)} />
+          </label>
+          <label>Payment method
+            <select value={form.payment} onChange={(e) => set('payment', e.target.value)}>
+              {PAYMENTS.map((x) => <option key={x}>{x}</option>)}
+            </select>
+          </label>
+          <label>Arrives at tick
+            <input type="number" min="0" value={form.arr} onChange={(e) => set('arr', e.target.value)} />
+          </label>
+          <label>Priority (1 = highest)
+            <input type="number" min="1" value={form.pri} onChange={(e) => set('pri', e.target.value)} />
+          </label>
+        </div>
+        <h3>How long each ticketing step takes</h3>
+        <div className="form">
+          {STEP_LABELS.map((label, i) => (
+            <label key={label}>{label}
+              <input type="number" min="1" max="30" value={form.plan[i]} onChange={(e) => setStep(i, e.target.value)} />
+            </label>
+          ))}
+        </div>
+        <button className="pri" disabled={!valid} onClick={add}>➕ Add passenger</button>{' '}
+        <button onClick={addDefaults} title="Adds Juan, Maria, Pedro, Ana and Jose; your own passengers are kept">➕ Add 5 default passengers</button>{' '}
+        <span className="mu">{valid ? (result ? result.msg : '') : 'Enter a name and a destination.'}</span>
+      </Card>
+    </>
+  );
+}
+
+// The process table (OS View) or passenger cards (Story View).
+function ProcessTable({ s, view, send }) {
+  if (view === 'story') {
+    return s.procs.map((p) => (
+      <div className={'story ' + p.state} key={p.pid}>
+        <div className="ico">{STORY_ICON[p.state]}</div>
+        <div className="grow">
+          <div>
+            <b>{p.passenger}</b> <span className="mu">· {nm(p.pid)} · {p.route} · ₱{p.fare} · {p.payment || 'Sample'}</span> <Badge st={p.state} />
+          </div>
+          <div className="mu">{storyText(p)}</div>
+          <div className="bar">
+            <div style={{ width: (100 * (p.state === 'TERMINATED' ? p.bursts.length : p.bi)) / p.bursts.length + '%' }} />
+          </div>
+        </div>
+      </div>
+    ));
+  }
+  const headers = ['PID', 'State', 'Priority', 'Arrival', 'Remaining', 'PC', 'Ready wait', 'I/O wait', 'Response', 'Turnaround', 'Parent'];
+  return (
+    <div className="sc">
+      <table>
+        <thead><tr>{headers.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+        <tbody>
+          {s.procs.map((p) => (
+            <tr key={p.pid} className={p.state === 'RUNNING' ? 'run' : ''}>
+              <td>{nm(p.pid)}</td>
+              <td><Badge st={p.state} /></td>
+              <td>
+                <input type="number" min="1" style={{ width: 56 }} value={p.pri}
+                  onChange={(e) => send({ cmd: 'pri', pid: p.pid, v: +e.target.value })} />
+              </td>
+              <td>{p.arr}</td>
+              <td>{p.rem}</td>
+              <td>{p.regs.PC}</td>
+              <td>{p.wait}</td>
+              <td>{p.io}</td>
+              <td>{p.first === null ? '–' : p.first - p.arr}</td>
+              <td>{p.finish === null ? '–' : p.finish - p.arr}</td>
+              <td>{p.ppid ? nm(p.ppid) : '–'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="mu">Priority: smaller number = higher priority.</div>
+    </div>
+  );
+}
+
+// Buttons that call the kernel system calls on a chosen process.
+function SyscallPanel({ s, send, result }) {
+  const [pid, setPid] = useState(1);
+  const alive = s.procs.filter((p) => p.state !== 'TERMINATED');
+  const current = s.procs.find((p) => p.pid === +pid);
+  const sys = (name, ...args) => send({ cmd: 'sys', name, args });
+
+  const spawnChild = () => {
+    if (!current) return;
+    const task = CHILD_TASKS[(current.children || []).length % 3];
+    sys('createProcess', {
+      ppid: current.pid,
+      name: `${current.passenger} › ${task}`,
+      route: current.route,
+      fare: current.fare,
+      pri: current.pri,
+      bursts: [
+        { type: 'CPU', d: 2, label: task },
+        { type: 'IO', d: 1, dev: 'Card Reader', label: 'Verify with reader' },
+        { type: 'CPU', d: 1, label: 'Finish' },
+      ],
+    });
+  };
+  const newTransaction = () => sys('createProcess', { name: 'Lito', route: ROUTES[0][0], fare: ROUTES[0][1], pri: 3 });
+
+  return (
+    <Card title="System calls">
+      <div className="k" style={{ gap: 6, alignItems: 'center' }}>
+        Process{' '}
+        <select value={pid} onChange={(e) => setPid(e.target.value)}>
+          {alive.map((p) => (
+            <option key={p.pid} value={p.pid}>{nm(p.pid)} {p.passenger} ({p.state})</option>
+          ))}
+        </select>
+        <button onClick={newTransaction}>Create Process</button>
+        <button onClick={spawnChild}>Spawn Child</button>
+        <button onClick={() => sys('terminateProcess', +pid)}>Terminate Process</button>
+        <button onClick={() => sys('createThread', +pid, 'Worker task', 3)}>Create Thread</button>
+        <button onClick={() => sys('yieldCPU')}>Yield CPU</button>
+        <button onClick={() => sys('requestIO', 'Ticket Printer', 2)}>Request IO</button>
+      </div>
+    </Card>
+  );
+}
+
+// Threads of every process: the built-in task threads and the worker threads you create.
+function ThreadManager({ s, send, result }) {
+  const [waiter, setWaiter] = useState('');
+  const [target, setTarget] = useState('');
+  const workers = s.procs.flatMap((p) => p.xt || []);
+  const sys = (name, ...args) => send({ cmd: 'sys', name, args });
+  const options = (withState) => workers.map((t) => (
+    <option key={t.tid} value={t.tid}>T{t.tid}{withState ? ` (${t.state})` : ''}</option>
+  ));
+  return (
+    <>
+      <Card title="Worker thread syscalls">
+        <div className="k" style={{ gap: 6, alignItems: 'center' }}>
+          Thread{' '}
+          <select value={waiter} onChange={(e) => setWaiter(e.target.value)}>
+            <option value="">–</option>{options(true)}
+          </select>
+          <button onClick={() => sys('terminateThread', +waiter)}>Terminate Thread</button>
+          <button onClick={() => sys('joinThread', +waiter, +target)}>Join Thread</button>
+          waits for{' '}
+          <select value={target} onChange={(e) => setTarget(e.target.value)}>
+            <option value="">–</option>{options(false)}
+          </select>
+        </div>
+        <p className="mu">{result ? result.msg : 'Create worker threads in Process Manager.'}</p>
+      </Card>
+      {s.procs.map((p) => (
+        <Card key={p.pid} title={`${nm(p.pid)} ${p.passenger}`}>
+          <div className="mu">
+            Shared: process memory, {p.route}, ₱{p.fare}. Private: PC, registers, stack, state.
+          </div>
+          <div className="sc">
+            <table>
+              <thead>
+                <tr><th>TID</th><th>Task</th><th>State</th><th>Exec</th><th>PC</th><th>Private</th></tr>
+              </thead>
+              <tbody>
+                {(p.th || []).map((t) => (
+                  <tr key={t.tid}>
+                    <td>T{t.tid}</td><td>{t.name}</td><td><Badge st={t.state} /></td>
+                    <td>{t.exec}</td><td>{t.pc}</td><td>-</td>
+                  </tr>
+                ))}
+                {(p.xt || []).map((t) => (
+                  <tr key={t.tid}>
+                    <td>T{t.tid}</td>
+                    <td>{t.name} (worker)</td>
+                    <td><Badge st={t.state} />{t.joinOn ? ' join T' + t.joinOn : ''}</td>
+                    <td>{t.exec}</td>
+                    <td>{t.pc}</td>
+                    <td>AX={t.regs.AX} SP=0x{t.regs.SP.toString(16)} stack: {t.stack.join(' › ')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ))}
+    </>
+  );
+}
+
+// Kernel log with a filter, plus the current USER/KERNEL mode.
+function KernelMonitor({ s }) {
+  const [filter, setFilter] = useState('ALL');
+  const entries = s.log.filter((l) => filter === 'ALL' || l.type === filter).slice(-150).reverse();
+  return (
+    <Card title="Kernel log">
+      <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+        {LOG_FILTERS.map((x) => <option key={x}>{x}</option>)}
+      </select>
+      <p>Mode: <b>{s.mode}</b> ({s.why})</p>
+      <LogLines entries={entries} />
+    </Card>
+  );
+}
+
+// The card reader and ticket printer: who is using them and who is waiting.
+function IODevices({ s }) {
+  return (
+    <Card title="Devices">
+      {Object.entries(s.dev).map(([name, d]) => (
+        <div key={name}>
+          {name}: {d.cur ? `busy with ${nm(d.cur)} (${d.rem} left)` : 'idle'} · queue: {d.q.map(nm).join(', ') || 'empty'}
+        </div>
+      ))}
+    </Card>
+  );
+}
+
+// Settings page: pick a sample workload and load it.
+function Settings({ workload, setWorkload, onReset }) {
+  return (
+    <Card title="Settings">
+      <label>
+        Workload{' '}
+        <select value={workload} onChange={(e) => setWorkload(e.target.value)}>
+          <option value="custom">Empty</option>
+          <option value="balanced">Balanced</option>
+          <option value="cpu">CPU-heavy</option>
+          <option value="io">I/O-heavy</option>
+        </select>
+      </label>{' '}
+      <button onClick={onReset}>Load preset</button>
+    </Card>
+  );
+}
+
+/* ================================================================== */
+/* 5. THE APP: ties everything together
+/* ================================================================== */
+
+// The main component. It owns the page, view and selection state and picks which page to show.
+function App() {
+  const { f, send, result } = useSimulation();
+  const [page, setPage] = useState(PAGES[0]);
+  const [view, setView] = useState('os');            // 'os' | 'story' (presentation only)
+  const [selected, setSelected] = useState(null);    // selected Gantt segment
+  const [workload, setWorkload] = useState('custom');
+  const [showHelp, setShowHelp] = useState(true);
+
+  if (!f) {
+    return (<><div className="boot">Booting BusFare OS…</div></>);
+  }
+  const s = f.s;
+  const onReset = () => { setSelected(null); send({ cmd: 'restart' }); };
+  const onLoad = () => { setSelected(null); send({ cmd: 'reset', wl: workload }); };
+
+  const pages = {
+    'Passengers': <PassengerPage s={s} send={send} result={result} />,
+    'Dashboard': (
+      <>
+        <Card title={view === 'os' ? 'READY queue' : 'Bus ticketing queue'}><ReadyQueue s={s} view={view} /></Card>
+        <Card title="Gantt chart"><Gantt s={s} selected={selected} onSelect={setSelected} /></Card>
+        <Card title="Recent Kernel log"><LogLines entries={s.log.slice(-8).reverse()} /></Card>
+      </>
+    ),
+    'Process Manager': (
+      <>
+        <Card title={view === 'os' ? 'Process table (PCB)' : 'Passenger transactions'}>
+          <ProcessTable s={s} view={view} send={send} />
+        </Card>
+        <SyscallPanel s={s} send={send} result={result} />
+        <Card title="Process hierarchy">
+          {s.procs.filter((p) => !p.ppid).map((p) => <Tree key={p.pid} s={s} id={p.pid} />)}
+        </Card>
+      </>
+    ),
+    'Thread Manager': <ThreadManager s={s} send={send} result={result} />,
+    'CPU Scheduler': (
+      <>
+        <Card title={`How ${s.algo} decides`}><p style={{ margin: 0 }}>{ALGO_INFO[s.algo]}</p></Card>
+        <Card title={`READY queue (${s.algo}${s.algo === 'RR' ? `, q=${s.q}` : ''})`}><ReadyQueue s={s} view={view} /></Card>
+        <Card title="Gantt Chart (click a segment)"><Gantt s={s} selected={selected} onSelect={setSelected} /></Card>
+        <Card title="Explainer"><Why s={s} selected={selected} /></Card>
+      </>
+    ),
+    'Kernel Monitor': <KernelMonitor s={s} />,
+    'I/O Devices': <IODevices s={s} />,
+    'Performance Analytics': <Card title="Metrics"><MetricsTable s={s} /></Card>,
+    'Scenario Guide': (
+      <Card title="Scenario map">
+        <table>
+          <tbody>{SCENARIO_MAP.map(([a, b]) => <tr key={a}><td>{a}</td><td>{b}</td></tr>)}</tbody>
+        </table>
+      </Card>
+    ),
+    'Settings': <Settings workload={workload} setWorkload={setWorkload} onReset={onLoad} />,
+  };
+
+  return (
+    <>
+      
+      <div className="app">
+        <aside className="side">
+          <div className="brand">Bus Fare Ticket<b>OS</b></div>
+          <nav>
+            {PAGES.map((p) => (
+              <button key={p} className={'nav' + (p === page ? ' on' : '')} onClick={() => setPage(p)}>
+                <span className="ico">{PAGE_META[p].icon}</span>{p}
+              </button>
+            ))}
+          </nav>
+          <div className="side-foot">Simulated OS · fictional passenger data only</div>
+        </aside>
+        <div className="content">
+          <Toolbar f={f} send={send} view={view} setView={setView} workload={workload} onReset={onReset} />
+          <main>
+            <div className="pagehead">
+              <h1>{PAGE_META[page].icon} {page}</h1>
+              <p>{PAGE_META[page].about}</p>
+            </div>
+            {showHelp && s.t === 0 && <HelpBanner onClose={() => setShowHelp(false)} />}
+            <StatusBar s={s} />
+            <TimeMachine f={f} send={send} />
+            {s.procs.length === 0 && page !== 'Passengers' && page !== 'Settings' && (
+              <div className="help">
+                <b>No passengers yet.</b> The simulation needs at least one passenger.{' '}
+                <button className="pri" onClick={() => setPage('Passengers')}>Add passengers</button>
+              </div>
+            )}
+            {pages[page]}
+          </main>
+        </div>
+      </div>
+    </>
+  );
+}
+
+// Start the app: draw <App /> inside <div id="root">.
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
